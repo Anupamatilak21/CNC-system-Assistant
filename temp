@@ -1,0 +1,41 @@
+{
+    "mcpServers": {
+        "humac-server": {
+            "command": "python",
+            "args": ["humac_server.py", "--port", "8123"],
+            "transport": "streamable-http",
+            "host": "http://localhost:8123/mcp",
+            "port": 8123,
+            "tools": [
+                {
+                    "name": "query_rag",
+                    "description": "Query the RAG system with a natural language question"
+                },
+                {
+                    "name": "get_table_schema", 
+                    "description": "Get schema of a database table"
+                },
+                {
+                    "name": "execute_sql_query",
+                    "description": "Execute a safe SQL SELECT query and return complete results"
+                }
+            ],
+            "resources": [
+                {
+                    "name": "rag://vector_store_info",
+                    "description": "Vector store configuration information"
+                }
+            ],
+            "prompts": [
+                {
+                    "name": "summarize_rag_response",
+                    "description": "Summarize RAG output for presentation"
+                },
+                {
+                    "name": "generate_plc_code", 
+                    "description": "Generate PLC code from technical specs"
+                }
+            ]
+        }
+    }
+}
