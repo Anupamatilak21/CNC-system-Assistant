@@ -21,6 +21,10 @@
         {
           "name": "webscraper_agent",
           "description": "Direct Web Scraper agent queries"
+        },
+        {
+          "name": "cycletime_agent",
+          "description": "Direct Cycle Time agent queries"
         }
       ],
       "prompts": [
@@ -35,6 +39,10 @@
         {
           "name": "Web Scraper System Prompt",
           "description": "System prompt for Web Scraper agent"
+        },
+        {
+          "name": "Cycle Time System Prompt",
+          "description": "System prompt for Cycle Time agent"
         }
       ]
     }

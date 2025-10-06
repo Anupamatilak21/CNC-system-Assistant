@@ -1,4 +1,7 @@
+#agents/webscraper_agent.py
 import requests
+import asyncio
+import httpx
 from bs4 import BeautifulSoup
 from prompts.webscraper_prompts import WEBSCRAPER_SYSTEM_PROMPT
 import os
@@ -12,41 +15,44 @@ SCRAPE_URLS = [
 ]
 
 # Helper function with retry
-def safe_gemini_call(payload, headers, retries=2, timeout=20):
+async def safe_gemini_call(payload, retries=2, timeout=20):
     url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"
-    for attempt in range(retries):
-        try:
-            response = requests.post(url, json=payload, headers=headers, timeout=timeout)
-            data = response.json()
-            cands = data.get("candidates", [])
-            if cands and cands[0].get("content", {}).get("parts"):
-                return cands[0]["content"]["parts"][0]["text"].strip()
-            print(f"⚠ Gemini response empty on attempt {attempt + 1}")
-        except Exception as e:
-            print(f"❌ Gemini API error on attempt {attempt + 1}: {e}")
+    headers = {"Content-Type": "application/json", "x-goog-api-key": GEMINI_API_KEY}
+
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        for attempt in range(retries):
+            try:
+                resp = await client.post(url, json=payload)
+                data = resp.json()
+                cands = data.get("candidates", [])
+                if cands and cands[0].get("content", {}).get("parts"):
+                    return cands[0]["content"]["parts"][0]["text"].strip()
+                print(f"⚠ Gemini response empty on attempt {attempt + 1}")
+            except Exception as e:
+                print(f"❌ Gemini API error on attempt {attempt + 1}: {e}")
     return "⚠ No valid response from Gemini after retries."
 
 
-def scrape_urls():
+async def scrape_urls():
     all_text = ""
-    for url in SCRAPE_URLS:
-        try:
-            resp = requests.get(url, timeout=10)
-            resp.raise_for_status()
-            soup = BeautifulSoup(resp.text, "html.parser")
-            text = " ".join(p.get_text(strip=True) for p in soup.find_all("p") if p.get_text(strip=True))
-            all_text += f"\n\n=== {url} ===\n{text}"
-        except Exception as e:
-            print(f"❌ Failed scraping {url}: {e}")
+    async with httpx.AsyncClient(timeout=10) as client:
+        for url in SCRAPE_URLS:
+            try:
+                resp = await client.get(url)
+                resp.raise_for_status()
+                soup = BeautifulSoup(resp.text, "html.parser")
+                text = " ".join(p.get_text(strip=True) for p in soup.find_all("p") if p.get_text(strip=True))
+                all_text += f"\n\n=== {url} ===\n{text}"
+            except Exception as e:
+                print(f"❌ Failed scraping {url}: {e}")
     return all_text[:20000]  # Limit total length
 
 
-def webscraper_generate_answer(query: str):
-    scraped_content = scrape_urls()
-    headers = {
-        "Content-Type": "application/json",
-        "x-goog-api-key": GEMINI_API_KEY
-    }
+# -------------------------------
+# Main async agent
+# -------------------------------
+async def webscraper_generate_answer(query: str):
+    scraped_content = await scrape_urls()
 
     if scraped_content.strip():
         # Case 1: scraped content available → guide Gemini with both
@@ -74,10 +80,10 @@ Answer (based only on your knowledge):
 
     payload = {
         "contents": [{"role": "user", "parts": [{"text": prompt.strip()}]}],
-        "generationConfig": {"temperature": 0, "maxOutputTokens": 512},  # Faster response
+        "generationConfig": {"temperature": 0, "maxOutputTokens": 512},
     }
 
-    generated_text = safe_gemini_call(payload, headers, retries=2, timeout=20)
+    generated_text = await safe_gemini_call(payload, retries=2, timeout=20)
 
     return {
         "answer": generated_text,

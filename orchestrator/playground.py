@@ -1,46 +1,42 @@
 import os
 import json
 import asyncio
-from textwrap import dedent
 import nest_asyncio
+from textwrap import dedent
 from dotenv import load_dotenv
-from agno.tools.mcp import MCPTools
 from agno.agent import Agent
+from agno.tools.mcp import MCPTools
 from agno.models.google import Gemini
 from agno.playground import Playground, serve_playground_app
 
-# Load env variables
+nest_asyncio.apply()
 load_dotenv()
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 
-# -----------------------------
-# Load MCP server config
-# -----------------------------
-def load_mcp_server_config():
+
+def load_server_params():
     with open("config.json", "r") as f:
         config = json.load(f)
     return config["mcpServers"]["orchestrator-assistant"]
 
-# -----------------------------
-# Create MCPTools instance (1.8.x)
-# -----------------------------
+
 async def create_app():
-    """Create the FastAPI application with MCP tools"""
     try:
-        server_cfg = load_mcp_server_config()
-        url = server_cfg["host"]
-        
-        # In 1.8.x you need either stdio command or HTTP server_params
+        server_conf = load_server_params()
+        url = server_conf["host"]
+
         mcp_tools = await MCPTools(
-            transport=server_cfg.get("transport", "streamable-http"),
-            url=url
+            transport=server_conf["transport"],
+            url=url,
+            timeout_seconds=60
         ).__aenter__()
 
-        unified_agent = Agent(
+        llm = Gemini(api_key=os.getenv("GEMINI_API_KEY"))
+
+        # Orchestrator agent
+        agent = Agent(
+            name="Orchestrator Assistant",
             tools=[mcp_tools],
-            model=Gemini(id="gemini-2.0-flash", api_key=GEMINI_API_KEY),
-            name="CNC + Six Sigma Agent",
-            description="Handles CNC, Six Sigma, and Web Scraper queries using MCP tools.",
+            model=llm,
             instructions=dedent("""
                 You are an assistant for CNC, Six Sigma, and Web Scraper queries.
                 Always use the MCP tools to answer user questions.
@@ -48,41 +44,68 @@ async def create_app():
             """),
             markdown=True,
             add_history_to_messages=True,
-            show_tool_calls=True,
+            show_tool_calls=True
         )
 
-        return Playground(agents=[unified_agent]).get_app()
+        # Dynamic Prefilter agent (CNC Cycle Time)
+        cycletime_agent = Agent(
+            name="Dynamic Prefilter CNC Agent",
+            tools=[mcp_tools],  # 👈 restrict to this one tool
+            model=llm,
+            instructions=dedent("""
+                You are a CNC data analyst.
+                Only use the tool cycletime_agent.
+                Do not call CNC, Six Sigma, or Web scraper tools.
+            """),
+            markdown=True,
+            add_history_to_messages=True,
+            show_tool_calls=True
+        )
+
+        # OEE Agent
+        oee_agent = Agent(
+            name="OEE Agent",
+            tools=[mcp_tools],  # 👈 restrict to this one tool
+            model=llm,
+            instructions=dedent("""
+                You are an OEE (Overall Equipment Effectiveness) specialist.
+                Only use the tool oee_agent.
+                Do not call CNC, Six Sigma, or Web scraper tools.
+            """),
+            markdown=True,
+            add_history_to_messages=True,
+            show_tool_calls=True
+        )
+
+        playground = Playground(
+            agents=[agent, cycletime_agent, oee_agent],
+            name="CNC/SixSigma/Web Playground",
+            description="Agno Playground Demo with FastMCP Tools",
+            app_id="fastmcp-demo"
+        )
+        return playground.get_app()
 
     except Exception as e:
-        error_msg = f"Error creating app: {str(e)}"
-        print(f"❌ {error_msg}")
+        print(f"❌ Error creating app: {e}")
         raise
 
-# Initialize the app
+
 def initialize_app():
-    """Initialize the FastAPI application"""
     try:
-        print("Initializing FastAPI application with MCP tools")
-        # If there's already a running loop (e.g., uvicorn --reload), use it
         loop = asyncio.get_event_loop()
         if loop.is_running():
-            print("Using existing event loop with nest_asyncio")
             nest_asyncio.apply()
             app = loop.run_until_complete(create_app())
         else:
-            print("Using new event loop")
             app = loop.run_until_complete(create_app())
-        print("FastAPI application initialized successfully")
+        print("✅ FastAPI application initialized successfully")
         return app
-    except RuntimeError as e:
-        print(f"RuntimeError in initialize_app: {e}, using fallback")
-        # Fallback in environments without a loop
-        return asyncio.run(create_app())
     except Exception as e:
-        print(f"Error initializing app: {e}")
+        print(f"❌ Error initializing app: {e}")
         raise
 
-# Create the app instance
+
 app = initialize_app()
+
 if __name__ == "__main__":
     serve_playground_app("playground:app", reload=True)

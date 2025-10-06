@@ -3,26 +3,33 @@ import google.generativeai as genai
 from sentence_transformers import SentenceTransformer
 from db import get_db_connection
 from prompts.cnc_prompts import CNC_SYSTEM_PROMPT, CNC_MANUAL_SUMMARY
+import asyncio
 
 embed_model = SentenceTransformer("all-MiniLM-L6-v2")
 
-def cnc_search_similar(query: str, top_k: int = 3):
-    conn = get_db_connection()
-    cur = conn.cursor()
-    query_embedding = embed_model.encode(query).tolist()
-    cur.execute("""
-        SELECT id, pdf_name, chunk_text
-        FROM pdf_embeddings
-        ORDER BY embedding <-> %s::vector
-        LIMIT %s;
-    """, (str(query_embedding), top_k))
-    rows = cur.fetchall()
-    cur.close()
-    conn.close()
+async def cnc_search_similar(query: str, top_k: int = 3):
+    query_embedding = embed_model.encode(query).tolist()    
+    vector_str = "[" + ",".join(str(x) for x in query_embedding) + "]"
+
+    conn = await get_db_connection()
+    try:
+        rows = await conn.fetch(
+            """
+            SELECT id, pdf_name, chunk_text
+            FROM pdf_embeddings
+            ORDER BY embedding <-> $1::vector
+            LIMIT $2;
+            """,
+            vector_str,   # use string here
+            top_k,
+        )
+    finally:
+        await conn.close()
+
     return rows
 
-def cnc_generate_answer(query: str, top_k: int = 3):
-    retrieved = cnc_search_similar(query, top_k)
+async def cnc_generate_answer(query: str, top_k: int = 3):
+    retrieved = await cnc_search_similar(query, top_k)
     if not retrieved:
         return {"answer": "I don’t have enough information in my CNC database.", "sources": []}
 
@@ -43,6 +50,18 @@ User Question:
 
 Answer:
 """
+    loop = asyncio.get_event_loop()
     model = genai.GenerativeModel("models/gemini-2.0-flash")
-    resp = model.generate_content(prompt, generation_config={"temperature": 0, "max_output_tokens": 800})
-    return {"answer": (resp.text or "").strip(), "sources": [{"id": r[0], "pdf": r[1]} for r in retrieved]}
+
+    resp = await loop.run_in_executor(
+        None,
+        lambda: model.generate_content(
+            prompt,
+            generation_config={"temperature": 0, "max_output_tokens": 800}
+        )
+    )
+
+    return {
+        "answer": (resp.text or "").strip(),
+        "sources": [{"id": r["id"], "pdf": r["pdf_name"]} for r in retrieved]
+    }

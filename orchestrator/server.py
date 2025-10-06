@@ -3,9 +3,11 @@ from tools.unified_agent import cnc_sixsigma_unified
 from agents.cnc_agent import cnc_generate_answer
 from agents.sixsigma_agent import sixsigma_generate_answer
 from agents.webscraper_agent import webscraper_generate_answer
+from agents.cycletime_agent import cycletime_generate_answer
 from prompts.cnc_prompts import get_cnc_system_prompt
 from prompts.sixsigma_prompts import get_sixsigma_system_prompt
 from prompts.webscraper_prompts import get_web_system_prompt
+from prompts.cycletime_prompts import build_prompt
 
 mcp = FastMCP("orchestrator-assistant")
 
@@ -14,29 +16,32 @@ mcp = FastMCP("orchestrator-assistant")
 # Unified MCP tool
 # -------------------------------
 @mcp.tool()
-def cnc_sixsigma_assistant(query: str):
+async def cnc_sixsigma_assistant(query: str):
     """Unified assistant for CNC and Six Sigma queries with semantic filtering and web fallback."""
-    return cnc_sixsigma_unified(query)
-
+    return await cnc_sixsigma_unified(query)
 
 # -------------------------------
 # Direct agent tools
 # -------------------------------
 @mcp.tool()
-def cnc_assistant(query: str):
+async def cnc_assistant(query: str):
     """Ask a question to the CNC Agent directly."""
-    return cnc_generate_answer(query)
+    return await cnc_generate_answer(query)
 
 @mcp.tool()
-def sixsigma_assistant(query: str):
+async def sixsigma_assistant(query: str):
     """Ask a question to the Six Sigma Agent directly."""
-    return sixsigma_generate_answer(query)
+    return await sixsigma_generate_answer(query)
 
 @mcp.tool()
-def webscraper_agent(query: str):
+async def webscraper_agent(query: str):
     """Ask a question to the Web Scraper Agent directly."""
-    return webscraper_generate_answer(query)
+    return await webscraper_generate_answer(query)
 
+@mcp.tool()
+async def cycletime_agent(query: str):
+    """Ask a question to the Cycletime Agent directly."""
+    return await cycletime_generate_answer(query)
 
 # -------------------------------
 # Prompts
@@ -53,7 +58,9 @@ def sixsigma_system_prompt():
 def web_system_prompt():
     return {"messages": [{"role": "system", "content": get_web_system_prompt()}]}
 
-
+@mcp.prompt(name="Cycletime System Prompt")
+def cycletime_system_prompt():
+    return{"messages": [{"role":"system", "content": build_prompt()}]}
 # -------------------------------
 # Run MCP server
 # -------------------------------
