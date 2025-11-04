@@ -1,4 +1,4 @@
-# 🧠 CNC System Assistant
+# 🤖 CNC System Assistant
 
 ![Python](https://img.shields.io/badge/Python-3.10+-blue.svg?logo=python)
 ![PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL-blue?logo=postgresql)
